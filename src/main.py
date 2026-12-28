@@ -23,10 +23,7 @@ def main():
         convert_to_numpy=True
     )
 
-    retrieved_chunks = search_chunks(
-        query_embedding,
-        top_k=5
-    )
+    retrieved_chunks = search_chunks(query_embedding, top_k=5)
     print("\n--- RETRIEVED CHUNKS ---")
 
     for i, (document, metadata, distance) in enumerate(
