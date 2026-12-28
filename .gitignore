@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Virtual environment
+venv/
+
+# Environment secrets
+.env
+
+# Vector database
+chroma_db/
+
+# Editor
+.vscode/
