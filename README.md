@@ -111,6 +111,4 @@ See [evaluation/results.md](evaluation/results.md) for additional evaluation det
 - Explore hybrid search and reranking.
 - Evaluate retrieval quality with more questions.
 
-## AI Usage Declaration
 
-I used an AI tool, but I can confidently explain and defend this code in an interview.
