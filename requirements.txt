@@ -1,9 +1,8 @@
 ﻿pypdf
 tiktoken
-sentence-transformers
+numpy
 chromadb
 google-genai
 python-dotenv
-
 fastapi
 uvicorn[standard]

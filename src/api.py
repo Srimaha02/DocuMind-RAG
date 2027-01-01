@@ -1,13 +1,11 @@
-﻿
-import logging
+﻿import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from sentence_transformers import SentenceTransformer
 
-from src.embeddings import MODEL_NAME
+from src.embeddings import generate_embeddings, generate_query_embedding
 from src.ingest import load_documents
 from src.chunking import chunk_documents
 from src.retriever import get_collection, store_chunks
@@ -18,56 +16,44 @@ from src.generator import generate_answer
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-embedding_model = None
+startup_ready = False
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global embedding_model
+    global startup_ready
 
     try:
-        logger.info("Loading embedding model...")
-        embedding_model = SentenceTransformer(MODEL_NAME)
-        logger.info("Embedding model loaded successfully!")
-
+        logger.info("Checking vector database...")
         collection = get_collection()
 
         if collection.count() == 0:
             logger.info("Vector database is empty. Starting ingestion...")
 
             documents = load_documents()
-
             if not documents:
                 raise RuntimeError("No PDF documents found in data/raw.")
 
             chunks = chunk_documents(documents)
-
             if not chunks:
                 raise RuntimeError("No document chunks were created.")
 
             logger.info("Loaded %d pages.", len(documents))
             logger.info("Created %d chunks.", len(chunks))
+            logger.info("Generating Gemini document embeddings...")
 
-            texts = [chunk["text"] for chunk in chunks]
-
-            embeddings = embedding_model.encode(
-                texts,
-                show_progress_bar=True,
-                convert_to_numpy=True
-            )
-
+            embeddings = generate_embeddings(chunks)
             store_chunks(chunks, embeddings)
 
-            logger.info(
-                "Successfully indexed %d chunks.",
-                collection.count()
-            )
-
+            logger.info("Successfully indexed %d chunks.", collection.count())
         else:
             logger.info(
                 "Existing database found with %d chunks.",
                 collection.count()
             )
+
+        startup_ready = True
+        logger.info("Application is ready!")
 
         yield
 
@@ -76,8 +62,8 @@ async def lifespan(app: FastAPI):
         raise
 
     finally:
-        embedding_model = None
-        logger.info("Embedding model unloaded.")
+        startup_ready = False
+        logger.info("Application shutting down.")
 
 
 app = FastAPI(
@@ -114,15 +100,14 @@ def health():
     collection = get_collection()
 
     return {
-        "status": "healthy" if embedding_model is not None else "starting",
-        "embedding_model_loaded": embedding_model is not None,
+        "status": "healthy" if startup_ready else "starting",
         "stored_chunks": collection.count()
     }
 
 
 @app.post("/ask")
 def ask_question(request: QuestionRequest):
-    if embedding_model is None:
+    if not startup_ready:
         raise HTTPException(
             status_code=503,
             detail="The application is still starting. Please try again."
@@ -137,10 +122,7 @@ def ask_question(request: QuestionRequest):
         )
 
     try:
-        query_embedding = embedding_model.encode(
-            question,
-            convert_to_numpy=True
-        )
+        query_embedding = generate_query_embedding(question)
 
         retrieved_chunks = hybrid_search(
             query_embedding,
@@ -158,17 +140,12 @@ def ask_question(request: QuestionRequest):
                 detail="No relevant document chunks were found."
             )
 
-        answer = generate_answer(
-            question,
-            retrieved_chunks
-        )
+        answer = generate_answer(question, retrieved_chunks)
 
         sources = []
 
         for document, metadata, distance in zip(
-            documents,
-            metadatas,
-            distances
+            documents, metadatas, distances
         ):
             sources.append({
                 "filename": metadata["source"],
@@ -189,7 +166,6 @@ def ask_question(request: QuestionRequest):
 
     except Exception:
         logger.exception("Error while processing question.")
-
         raise HTTPException(
             status_code=500,
             detail="Something went wrong while processing your question."

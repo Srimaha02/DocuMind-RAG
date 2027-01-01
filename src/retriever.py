@@ -3,7 +3,7 @@ import chromadb
 
 
 DB_PATH = "chroma_db"
-COLLECTION_NAME = "llm_knowledge"
+COLLECTION_NAME = "llm_knowledge_gemini"
 
 
 def get_collection():
@@ -39,3 +39,4 @@ def search_chunks(query_embedding, top_k=3):
     )
 
     return results
+
